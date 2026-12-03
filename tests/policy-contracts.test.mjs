@@ -268,7 +268,7 @@ test("administrator reporting retains completed submissions and payment history"
   assert.match(reviewWorkspace, /Approved and paid submissions/);
   assert.match(reviewWorkspace, /Corrections \/ returned/);
   assert.match(reviewWorkspace, /adminCorrectionQueue/);
-  assert.match(reviewWorkspace, /adminRecommendedQueue\.length} \+ {adminPaymentQueue\.length} \+ {adminReviewerWorkQueue\.length} \+ {adminCorrectionQueue\.length/);
+  assert.match(reviewWorkspace, /reviewQueue\.filter\(isCountedSubmission\)/);
   assert.match(reviewWorkspace, /"approved", "payment_eligible", "payment_processing", "paid"/);
 });
 

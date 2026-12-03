@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { adminReviewStatuses, reviewStage } from '../src/app/lib/reviewWorkflow.ts';
+import { adminReviewStatuses, reviewStage, isCountedSubmission } from '../src/app/lib/reviewWorkflow.ts';
 
 test('returned and rejected submissions remain visible to administrators', () => {
   for (const status of ['changes_requested', 'rejected', 'withdrawn']) assert.ok(adminReviewStatuses.includes(status));
@@ -15,4 +15,9 @@ test('handoffs distinguish reviewer work, participant returns and resubmissions'
   assert.equal(reviewStage({status:'resubmitted',recommendation:'changes_requested',recommendation_status:'participant_returned'}), 'reviewer');
   for (const status of ['paid','approved']) assert.equal(reviewStage({status,recommendation_status:'returned'}), 'completed');
   assert.equal(reviewStage({status:'payment_eligible'}), 'payment');
+});
+
+test('submitted totals exclude drafts and closed records while preserving approved archives', () => {
+ const rows = ['awaiting_review','changes_requested','paid','withdrawn','deleted','rejected','draft','recording','uploading'].map(status => ({status}));
+ assert.deepEqual(rows.filter(isCountedSubmission).map(row => row.status), ['awaiting_review','changes_requested','paid']);
 });

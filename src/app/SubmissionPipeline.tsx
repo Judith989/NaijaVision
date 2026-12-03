@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { getSupabase } from "./lib/supabase";
-import { reviewStage, reviewStageLabel, reviewWorkStatuses } from "./lib/reviewWorkflow";
+import { reviewStage, reviewStageLabel, reviewWorkStatuses, isCountedSubmission } from "./lib/reviewWorkflow";
 import { recordedCategories, type CategoryRecording } from "./lib/recordedCategories";
 
 type Staff = { user_id?: string | number | boolean | null; display_name?: string | number | boolean | null; participant_id?: string | number | boolean | null; role?: string | number | boolean | null; account_status?: string | number | boolean | null; selectedLanguagesLabel?: string | number | boolean | null };
@@ -13,7 +13,7 @@ type Submission = {
   reviews: {recording_id: string; decision: string; comments: string | null; reviewed_at: string}[];
   submission_recommendations: {recommendation: string; admin_review_status: string; comments: string | null; admin_feedback: string | null; updated_at: string}[];
 };
-const stages = { all: "All submissions", reviewer: "With reviewer", handoff_pending: "Redo marked, not sent", participant: "Returned to participant", reviewer_correction: "Returned to reviewer", admin: "Final approval", payment: "Payment pending", completed: "Completed", draft: "Not submitted", closed: "Rejected / withdrawn" };
+const stages = { all: "Submitted contributions", reviewer: "With reviewer", handoff_pending: "Redo marked, not sent", participant: "Returned to participant", reviewer_correction: "Returned to reviewer", admin: "Final approval", payment: "Payment pending", completed: "Completed", draft: "Not submitted", closed: "Rejected / withdrawn" };
 function state(row: Submission) {
   const rec = row.submission_recommendations?.[0];
   return {status: row.status, recommendation: rec?.recommendation, recommendation_status: rec?.admin_review_status,
@@ -47,12 +47,13 @@ export function SubmissionPipeline({ staff, onOpen }: {staff: Staff[]; onOpen?: 
     if (error) setError(error.message); else await refresh();
     setSaving("");
   }
-  const visible = rows.filter((row) => (filter === "all" || reviewStage(state(row)) === filter) && `${row.participant_id} ${row.id}`.toLowerCase().includes(search.toLowerCase().trim()));
+  const submitted = rows.filter(isCountedSubmission);
+  const visible = rows.filter((row) => (filter === "all" ? isCountedSubmission(row) : reviewStage(state(row)) === filter) && `${row.participant_id} ${row.id}`.toLowerCase().includes(search.toLowerCase().trim()));
   return <section className="ops-card wide-ops-card" aria-label="All submissions and review progress">
-    <div className="section-head"><div><h3>All submissions and review progress</h3><p>See who needs to act, read feedback, and assign reviewers. Marking clips for redo does not send them to the participant until the reviewer completes the return.</p></div><button disabled={loading} onClick={() => void refresh()}>Refresh submissions</button></div>
-    <div className="form-grid"><label><span>Find participant or submission</span><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Participant or submission ID" /></label><label><span>Current stage</span><select value={filter} onChange={(e) => setFilter(e.target.value)}>{Object.entries(stages).map(([key,label]) => <option key={key} value={key}>{label} ({key === "all" ? rows.length : rows.filter((row) => reviewStage(state(row)) === key).length})</option>)}</select></label></div>
+    <div className="section-head"><div><h3>Submitted contributions and review progress</h3><p>See who needs to act, read feedback, and assign reviewers. Marking clips for redo does not send them to the participant until the reviewer completes the return.</p></div><button disabled={loading} onClick={() => void refresh()}>Refresh submissions</button></div>
+    <div className="form-grid"><label><span>Find participant or submission</span><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Participant or submission ID" /></label><label><span>Current stage</span><select value={filter} onChange={(e) => setFilter(e.target.value)}>{Object.entries(stages).map(([key,label]) => <option key={key} value={key}>{label} ({key === "all" ? submitted.length : rows.filter((row) => reviewStage(state(row)) === key).length})</option>)}</select></label></div>
     {error && <p role="alert">Could not refresh: {error}. Retry before acting on this list.</p>}
-    {loading ? <p role="status">Loading all submissions...</p> : <p>{visible.length} of {rows.length} submissions shown.</p>}
+    {loading ? <p role="status">Loading all submissions...</p> : <p>{visible.length} shown. {submitted.length} submitted contributions in total. Drafts and closed records are available separately in the stage filter.</p>}
     {!loading && visible.map((row) => {
       const workflow = state(row); const stage = reviewStage(workflow); const rec = row.submission_recommendations[0];
       const assigned = staff.find((person) => person.user_id === row.assigned_reviewer_id);

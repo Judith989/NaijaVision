@@ -27,3 +27,8 @@ export function reviewStageLabel(item: SubmissionState) {
   if (stage === "reviewer") return item.status === "resubmitted" ? "Resubmitted: awaiting reviewer" : "Awaiting reviewer decision and handoff";
   return item.status.replaceAll("_", " ");
 }
+
+// Submitted contributions only. Drafts and closed records have separate history views.
+export function isCountedSubmission(item: { status: string }) {
+  return [...reviewWorkStatuses, "changes_requested", "approved", "payment_eligible", "payment_processing", "paid"].includes(item.status);
+}
