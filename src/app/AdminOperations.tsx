@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { SubmissionPipeline } from "./SubmissionPipeline";
 import { TaskReminders } from "./TaskReminders";
 import { backendConfigured, getSupabase } from "./lib/supabase";
 
 import { surveyLanguages } from "./lib/surveyLanguages";
-import { recordedCategories, type CategoryRecording } from "./lib/recordedCategories";
+
 
 type Row = Record<string, string | number | boolean | null | undefined>;
 
@@ -53,10 +54,9 @@ async function withSelectedLanguages(profiles: Row[]): Promise<Row[]> {
     : surveyLanguages(latest.get(String(profile.user_id))).join(", ") || "No languages selected" }));
 }
 
-export function AdminOperations({ assignmentsOnly = false, reviewerPaymentsOnly = false }: { assignmentsOnly?: boolean; reviewerPaymentsOnly?: boolean }) {
+export function AdminOperations({ assignmentsOnly = false, reviewerPaymentsOnly = false, onOpenSubmission }: { assignmentsOnly?: boolean; reviewerPaymentsOnly?: boolean; onOpenSubmission?: (id: string) => void }) {
   const [assignmentsLoading, setAssignmentsLoading] = useState(true);
   const [assignmentError, setAssignmentError] = useState("");
-  const [savingAssignment, setSavingAssignment] = useState("");
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState("NGN");
   const [withdrawals, setWithdrawals] = useState<Row[]>([]);
@@ -73,7 +73,6 @@ export function AdminOperations({ assignmentsOnly = false, reviewerPaymentsOnly 
   const [staffMembers, setStaffMembers] = useState<Row[]>([]);
   const [pendingSubmissions, setPendingSubmissions] = useState<Row[]>([]);
   const [allSubmissions, setAllSubmissions] = useState<Row[]>([]);
-  const [reviewerAssignments, setReviewerAssignments] = useState<Record<string, string>>({});
   const [activePolicy, setActivePolicy] = useState<Row | null>(null);
   const [participantQuery, setParticipantQuery] = useState("");
   const [participants, setParticipants] = useState<Row[]>([]);
@@ -192,19 +191,6 @@ export function AdminOperations({ assignmentsOnly = false, reviewerPaymentsOnly 
     if (!window.confirm(`Replace the reviewer compensation policy with ${numericAmount} ${reviewerCurrency} per unique video?`)) return;
     const { error } = await getSupabase()!.rpc("replace_reviewer_compensation_policy", { p_amount: numericAmount, p_currency: reviewerCurrency });
     setMessage(error ? error.message : "Reviewer compensation policy updated.");
-    if (!error) refresh();
-  }
-
-  async function assignSubmission(submissionId: string) {
-    const reviewerId = reviewerAssignments[submissionId] || String(pendingSubmissions.find((row) => row.id === submissionId)?.assigned_reviewer_id || "");
-    if (!reviewerId) {
-      setMessage("Select a reviewer first.");
-      return;
-    }
-    const supabase = getSupabase();
-    setSavingAssignment(submissionId);
-    const { error } = await supabase!.rpc("assign_submission", { p_submission_id: submissionId, p_reviewer_id: reviewerId });
-    setMessage(error ? error.message : "Submission assigned to the reviewer.");
     if (!error) refresh();
   }
 
@@ -436,22 +422,7 @@ export function AdminOperations({ assignmentsOnly = false, reviewerPaymentsOnly 
   const totalProcessing = allPayments.filter((item) => item.row.status === "processing").reduce((total, item) => total + Number(item.row.amount || 0), 0);
   const paymentStatusCounts = ["not_eligible", "eligible", "processing", "failed", "paid", "cancelled"].map((status) => ({ status, count: allPayments.filter((item) => item.row.status === status).length, amount: allPayments.filter((item) => item.row.status === status).reduce((total, item) => total + Number(item.row.amount || 0), 0) }));
 
-  const assignmentPanel = <section className="ops-card wide-ops-card" aria-labelledby="assignment-heading">
-    <div className="section-head"><div><h3 id="assignment-heading">Assign reviewers</h3><p className="ops-hint">Choose a reviewer whose selected languages match the recorded categories, then select Assign reviewer.</p></div><button onClick={() => void refresh()} disabled={assignmentsLoading}>Refresh</button></div>
-    {assignmentsLoading ? <p role="status">Loading submissions and reviewers...</p> : assignmentError ? <p role="alert">Could not load assignments: {assignmentError}</p> : <>
-      {!staffMembers.some((member) => member.role === "reviewer" && member.account_status === "active") && <p>No active reviewers yet. Open Administration, find a participant under Add a reviewer or administrator, then select Make reviewer.</p>}
-      {pendingSubmissions.length ? pendingSubmissions.map((row) => {
-        const eligible = staffMembers.filter((member) => member.role === "reviewer" && member.account_status === "active" && member.user_id !== row.user_id);
-        const selected = reviewerAssignments[String(row.id)] ?? String(row.assigned_reviewer_id || "");
-        const assigned = staffMembers.find((member) => member.user_id === row.assigned_reviewer_id);
-        return <div className="ops-row assignment-row" key={String(row.id)}>
-          <span><b>{String(row.participant_id)}</b><small>Submission {String(row.id).slice(0, 8)} | {String(row.status).replaceAll("_", " ")} | {String(row.expected_recordings)} recordings</small><small>Recorded categories: {recordedCategories((row.recordings || []) as CategoryRecording[]).map((category) => category.language + (category.safeSpeech ? " (NaijaSafeSpeech)" : "")).join(", ") || "No recordings yet"}</small><small>Current reviewer: {row.assigned_reviewer_id ? String(assigned?.display_name || assigned?.participant_id || "Unavailable reviewer") : "Not assigned"}</small></span>
-          <label><span>Choose reviewer</span><select value={selected} disabled={!eligible.length || Boolean(savingAssignment)} onChange={(event) => setReviewerAssignments((current) => ({ ...current, [String(row.id)]: event.target.value }))}><option value="">Select reviewer</option>{eligible.map((member) => <option key={String(member.user_id)} value={String(member.user_id)}>{String(member.display_name || member.participant_id)} | {String(member.selectedLanguagesLabel)}</option>)}</select>{!eligible.length && <small>No eligible reviewer. A reviewer cannot assess their own submission.</small>}</label>
-          <button className="primary" disabled={!eligible.some((member) => member.user_id === selected) || Boolean(savingAssignment)} onClick={() => void assignSubmission(String(row.id))}>{savingAssignment === row.id ? "Assigning..." : row.assigned_reviewer_id ? "Reassign reviewer" : "Assign reviewer"}</button>
-        </div>;
-      }) : <p>No submitted recordings are awaiting assignment. Draft submissions appear here after they are submitted.</p>}
-    </>}
-  </section>;
+  const assignmentPanel = <>{assignmentsLoading && <p role="status">Loading reviewer directory...</p>}{assignmentError && <p role="alert">{assignmentError}</p>}<SubmissionPipeline staff={staffMembers} onOpen={onOpenSubmission} /></>;
 
   if (assignmentsOnly) return <section className="admin-operations">{message && <p role="status" className="auth-message">{message}</p>}{assignmentPanel}<TaskReminders /></section>;
 

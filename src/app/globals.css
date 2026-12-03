@@ -95,3 +95,8 @@
 .assignment-row label{display:grid;gap:6px;min-width:0;flex:1}.assignment-row label>span{font-size:12px;font-weight:700}.assignment-row select{width:100%;min-width:0}.assignment-row label small{font-size:11px;color:var(--muted)}
 
 .toast{display:flex;align-items:center;gap:14px;max-width:min(560px,calc(100vw - 32px));box-sizing:border-box}.toast button{flex-shrink:0;background:transparent;color:inherit;border:0;font-size:22px;line-height:1;cursor:pointer;padding:4px}.toast button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+
+.pipeline-submission { border-top: 1px solid #d9e4df; padding: 24px 0; }
+.pipeline-submission p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pipeline-submission details { padding: 12px 0; }
+.pipeline-submission summary { cursor: pointer; font-weight: 600; }

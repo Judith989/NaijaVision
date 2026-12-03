@@ -9,7 +9,6 @@ import { backendConfigured, getCurrentRole, getSupabase } from "./lib/supabase";
 import { sha256, uploadRecording } from "./lib/uploads";
 import { AdminOperations } from "./AdminOperations";
 import { recordedCategories, type CategoryRecording } from "./lib/recordedCategories";
-import { groupReturnedFeedback } from "./lib/returnedFeedback";
 import { BASE_PATH } from "./lib/basePath";
 import { adminReviewStatuses, reviewWorkStatuses, reviewStage, reviewStageLabel } from "./lib/reviewWorkflow";
 
@@ -39,7 +38,6 @@ type RecordingJoinRow = {
   quality_status: string;
   prompt_assignments: { prompt_id: string } | Array<{ prompt_id: string }> | null;
 };
-type RecordingReviewRow = { recording_id: string; decision: "approved" | "rejected" | "changes_requested"; comments?: string | null };
 type ReviewerPaymentRow = { reviewed_video_count: number; rate_per_video: number; amount: number; currency: string; status: string };
 type AdminPaymentDetail = {
   id: string;
@@ -55,7 +53,7 @@ type AdminPaymentDetail = {
   provider: string;
   verifiedAt: string;
 };
-type ReviewQueueItem = { recordings: CategoryRecording[]; id: string; user_id: string; participant_id: string; status: string; expected_recordings: number; created_at: string; assigned_reviewer_id: string | null; recommendation?: "approved" | "rejected" | "changes_requested"; recommendation_status?: "pending" | "returned" | "accepted" | "participant_returned"; recommendation_updated_at?: string };
+type ReviewQueueItem = { marked_clips?: number; reviews?: {recording_id: string; decision: string}[]; recordings: CategoryRecording[]; id: string; user_id: string; participant_id: string; status: string; expected_recordings: number; created_at: string; assigned_reviewer_id: string | null; recommendation?: "approved" | "rejected" | "changes_requested"; recommendation_status?: "pending" | "returned" | "accepted" | "participant_returned"; recommendation_updated_at?: string };
 
 function joinedPromptId(row: RecordingJoinRow) {
   return Array.isArray(row.prompt_assignments) ? row.prompt_assignments[0]?.prompt_id || "" : row.prompt_assignments?.prompt_id || "";
@@ -246,6 +244,7 @@ export default function Home() {
   const [promptIssueText, setPromptIssueText] = useState("");
   const [promptIssueSending, setPromptIssueSending] = useState(false);
   const [savingRecording, setSavingRecording] = useState(false);
+  const [redoAssignedPrompts, setRedoAssignedPrompts] = useState<typeof corePrompts>([]);
   const [redoPromptIds, setRedoPromptIds] = useState<string[] | null>(null);
   const [redoComments, setRedoComments] = useState<Record<string, string>>({});
   const [reviewStatus, setReviewStatus] = useState<"pending" | "approved" | "changes-requested" | "declined">("pending");
@@ -331,7 +330,7 @@ export default function Home() {
       const editingSurvey = requestedMode.get("survey") === "edit";
       setPaymentEditMode(editingPayment);
       if (!data.user) {
-        if (requestedMode.get("contribute") === "1" || requestedMode.get("reviewer") === "1" || requestedMode.get("admin") === "1") window.location.replace(`${BASE_PATH}/signin?next=/dashboard`);
+        if (requestedMode.get("contribute") === "1" || requestedMode.get("reviewer") === "1" || requestedMode.get("admin") === "1") window.location.replace(`${BASE_PATH}/signin?next=${encodeURIComponent("/" + window.location.search)}`);
         return;
       }
       const { data: accountProfile } = await supabase.from("profiles").select("account_status").eq("user_id", data.user.id).maybeSingle();
@@ -383,9 +382,11 @@ export default function Home() {
             setConsent({ adult: true, informed: true, publicUse: true });
           }
         }
+        let resumeStep: "record" | "review" | null = "record";
         if (activeSubmission) {
           setSubmissionId(activeSubmission.id);
-          await hydrateSubmissionRecordings(activeSubmission.id, activeSubmission.status, String(savedResponses?.code || profile.code));
+          resumeStep = await hydrateSubmissionRecordings(activeSubmission.id, activeSubmission.status, String(savedResponses?.code || profile.code));
+          if (!resumeStep) { setStep("welcome"); return; }
         }
         const { data: savedPayout } = await supabase
           .from("payout_accounts")
@@ -414,7 +415,7 @@ export default function Home() {
             setStep(savedConsent ? "profile" : "study");
           }
         } else {
-          if (activeSubmission) openCalibration("record");
+          if (activeSubmission) { if (resumeStep === "review") setStep("review"); else openCalibration("record"); }
           else if (latestSubmission && ["paid", "rejected", "withdrawn"].includes(latestSubmission.status) && savedResponses && savedConsent) {
             const { data: newSubmissionId, error: startError } = await supabase.rpc("start_next_submission");
             if (startError) {
@@ -463,7 +464,7 @@ export default function Home() {
     const refreshQueue = async () => {
       const visibleStatuses = currentRole === "admin" ? adminReviewStatuses : [...reviewWorkStatuses, "approved", "payment_eligible", "payment_processing", "paid"];
       let query = supabase.from("submissions")
-        .select("id,user_id,participant_id,status,expected_recordings,created_at,assigned_reviewer_id,recordings(language,prompt_assignments(prompt_id))")
+        .select("id,user_id,participant_id,status,expected_recordings,created_at,assigned_reviewer_id,reviews(recording_id,decision),recordings(language,prompt_assignments(prompt_id))")
         .in("status", visibleStatuses)
         .order("created_at", { ascending: true });
       if (currentRole === "reviewer" && authenticatedUserId) query = query.eq("assigned_reviewer_id", authenticatedUserId);
@@ -471,6 +472,7 @@ export default function Home() {
       let queue: ReviewQueueItem[] = currentRole === "reviewer"
         ? ((data || []).filter((submission) => submission.user_id !== authenticatedUserId) as ReviewQueueItem[])
         : ((data || []) as ReviewQueueItem[]);
+      queue = queue.map((item) => ({ ...item, marked_clips: new Set((item.reviews || []).filter((r) => ["rejected", "changes_requested"].includes(r.decision)).map((r) => r.recording_id)).size }));
       if (currentRole === "admin" && queue.length) {
         const { data: recommendations } = await supabase.from("submission_recommendations")
           .select("submission_id,recommendation,admin_review_status,updated_at")
@@ -600,6 +602,7 @@ export default function Home() {
     ...profile.dailyLanguages,
   ].filter(Boolean)), [profile]);
   const prompts = useMemo(() => {
+    if (redoPromptIds) return redoAssignedPrompts;
     const eligible = corePrompts.filter((prompt) => {
       if (prompt.type === "Natural speech") return selectedLanguages.size > 0;
       if (prompt.type === "Numbers and names") return selectedLanguages.has("Nigerian English");
@@ -610,14 +613,14 @@ export default function Home() {
       }
       return false;
     });
-    if (!harmful) return redoPromptIds ? eligible.filter((prompt) => redoPromptIds.includes(prompt.id)) : eligible;
+    if (!harmful) return eligible;
     const safe = safeSpeechPrompts.filter((prompt) => {
       const required = prompt.language.split("+").map((language) => language.trim());
       return required.every((language) => selectedLanguages.has(language));
     });
     const allEligible = [...eligible, ...safe];
-    return redoPromptIds ? allEligible.filter((prompt) => redoPromptIds.includes(prompt.id)) : allEligible;
-  }, [harmful, selectedLanguages, redoPromptIds]);
+    return allEligible;
+  }, [harmful, selectedLanguages, redoPromptIds, redoAssignedPrompts]);
   const assignedTasks = useMemo(() => Array.from(new Set([
     "Lip movement recording",
     ...prompts.map((prompt) => {
@@ -635,7 +638,7 @@ export default function Home() {
   }, [step, preview, current, clips, prompts, promptIndex]);
   const consentReady = Object.values(consent).every(Boolean);
   const acceptedCount = clips.filter((c) => c.status === "accepted").length;
-  const progress = Math.min(100, (acceptedCount / prompts.length) * 100);
+  const progress = prompts.length ? Math.min(100, (acceptedCount / prompts.length) * 100) : 0;
   const compensationRate = compensation || PER_LANGUAGE_COMPENSATION;
   const potentialCompensation = { ...compensationRate, amount: compensationRate.amount * selectedLanguages.size * (harmful ? 2 : 1) };
   const displayedEarnings = earnedCompensation || { amount: 0, currency: compensationRate.currency, completedLanguages: 0 };
@@ -716,43 +719,37 @@ export default function Home() {
     setStep("calibrate");
   }
 
-  async function hydrateSubmissionRecordings(activeId: string, status: string, sessionCode: string) {
+  async function hydrateSubmissionRecordings(activeId: string, status: string, sessionCode: string): Promise<"record" | "review" | null> {
     setBackendSubmissionStatus(status);
     const supabase = getSupabase();
-    if (!supabase) return;
+    if (!supabase) return null;
     const { data: rows, error } = await supabase
       .from("recordings")
       .select("id,object_path,duration_seconds,language,original_transcript,quality_status,prompt_assignments(prompt_id)")
       .eq("submission_id", activeId);
     if (error) {
       setToast("Saved recordings could not be loaded. Please refresh and try again.");
-      return;
+      return null;
     }
 
     if (status === "changes_requested") {
-      const { data: reviewRows } = await supabase
-        .from("reviews")
-        .select("recording_id,decision,comments")
-        .eq("submission_id", activeId)
-        .in("decision", ["rejected", "changes_requested"]);
-      const typedRows = (rows || []) as unknown as RecordingJoinRow[];
-      const redoRecordingIds = new Set(((reviewRows || []) as RecordingReviewRow[]).map((review) => review.recording_id));
-      const redoIds = typedRows
-        .filter((row) => redoRecordingIds.has(row.id))
-        .map(joinedPromptId)
-        .filter(Boolean);
-      const legacyFallbackIds = typedRows.map(joinedPromptId).filter(Boolean);
-      setRedoPromptIds(redoIds.length ? redoIds : legacyFallbackIds);
-      const commentsByPrompt: Record<string, string> = {};
-      for (const review of groupReturnedFeedback((reviewRows || []) as RecordingReviewRow[])) {
-        const recording = typedRows.find((row) => row.id === review.recording_id);
-        const promptId = recording ? joinedPromptId(recording) : "";
-        if (promptId && review.comments) commentsByPrompt[promptId] = review.comments;
+      const { data: tasks, error: taskError } = await supabase.rpc("get_my_correction_recordings", { p_submission_id: activeId });
+      if (taskError || !tasks?.length) {
+        setToast("Your correction details could not be loaded. Return to your dashboard and try again, or contact support. Your saved recordings are safe.");
+        return null;
       }
-      setRedoComments(commentsByPrompt);
-      setClips([]);
-      setPromptIndex(0);
-      return;
+      const corrections = tasks as Array<{recording_id: string; prompt_id: string; language: string; prompt_type: string; original_text: string; english_translation: string | null; response_seconds: number | null; comments: string | null; needs_redo: boolean}>;
+      setRedoAssignedPrompts(corrections.map((task) => ({ id: task.prompt_id, language: task.language, type: task.prompt_type as (typeof corePrompts)[number]["type"], text: task.original_text, translation: task.english_translation || undefined, responseSeconds: task.response_seconds || undefined })));
+      setRedoPromptIds(corrections.map((task) => task.prompt_id));
+      setRedoComments(Object.fromEntries(corrections.map((task) => [task.prompt_id, task.comments || ""])));
+      const completedIds = new Set(corrections.filter((task) => !task.needs_redo).map((task) => task.recording_id));
+      setClips(((rows || []) as unknown as RecordingJoinRow[]).filter((row) => completedIds.has(row.id)).map((row): Clip => ({
+        id: row.id, promptId: joinedPromptId(row), transcript: row.original_transcript || "", language: row.language,
+        duration: Number(row.duration_seconds), createdAt: new Date().toISOString(), status: "accepted", blob: new Blob([]),
+        backendRecordingId: row.id, objectPath: row.object_path, metadata: { sessionId: sessionCode },
+      })));
+      setPromptIndex(Math.max(0, corrections.findIndex((task) => task.needs_redo)));
+      return corrections.some((task) => task.needs_redo) ? "record" : "review";
     }
 
     setRedoPromptIds(null);
@@ -776,6 +773,7 @@ export default function Home() {
     });
     setClips(restored);
     void compactStoredCloudClips().catch(() => undefined);
+    return "record";
   }
 
   async function persistAcceptedClip(clip: Clip): Promise<Clip> {
@@ -1975,7 +1973,7 @@ export default function Home() {
   const adminPaymentQueue = reviewQueue.filter((item) => reviewStage(item) === "payment");
   const adminCompletedQueue = reviewQueue.filter((item) => reviewStage(item) === "completed");
   const adminReviewerWorkQueue = reviewQueue.filter((item) => reviewStage(item) === "reviewer");
-  const adminCorrectionQueue = reviewQueue.filter((item) => ["participant", "reviewer_correction"].includes(reviewStage(item)));
+  const adminCorrectionQueue = reviewQueue.filter((item) => ["participant", "reviewer_correction", "handoff_pending"].includes(reviewStage(item)));
   const adminClosedQueue = reviewQueue.filter((item) => reviewStage(item) === "closed");
   const adminActiveQueue = [...adminRecommendedQueue, ...adminPaymentQueue, ...adminReviewerWorkQueue, ...adminCorrectionQueue];
   const reviewerActiveQueue = reviewQueue.filter((item) => !["approved", "payment_eligible", "payment_processing", "paid"].includes(item.status));
@@ -2395,7 +2393,7 @@ export default function Home() {
             <div className="reviewer-account-strip"><div><small>Assigned work</small><b>{reviewerActiveQueue.length} active · {reviewQueue.length - reviewerActiveQueue.length} completed</b></div><div><small>Payment destination</small><b>{reviewerPayout ? `${reviewerPayout.bank_name} ending ${reviewerPayout.account_last4}` : "No verified payment account"}</b></div><a className="secondary" href={`${BASE_PATH}/?contribute=1&payment=edit`}>{reviewerPayout ? "Update payment details" : "Add payment details"}</a></div>
             <p className="reviewer-rate-example">Example: 50 videos × ₦20 = ₦1,000. Reviewer earnings are separate from participant compensation.</p>
           </section>}
-          {currentRole === "admin" && <section className="admin-approval-overview"><div className="metric-grid"><div><span>Awaiting final decision</span><b>{adminRecommendedQueue.length}</b><small>Reviewer recommendations ready</small></div><div><span>Payment approval</span><b>{adminPaymentQueue.length}</b><small>Approved submissions awaiting payment action</small></div><div><span>With reviewers</span><b>{adminReviewerWorkQueue.length}</b><small>Assigned reviews still in progress</small></div><div><span>Corrections / returned</span><b>{adminCorrectionQueue.length}</b><small>Waiting on a reviewer or participant correction</small></div><div><span>Total active</span><b>{adminActiveQueue.length}</b><small>{adminRecommendedQueue.length} + {adminPaymentQueue.length} + {adminReviewerWorkQueue.length} + {adminCorrectionQueue.length}</small></div></div><div className="admin-approval-queue"><div className="table-head"><div><h3>Reviewer submissions for administrator action</h3><p>Open a completed recommendation to replay every recording, inspect clip decisions, approve, deny, return it to the reviewer, or process payment.</p></div></div>{adminRecommendedQueue.length || adminPaymentQueue.length ? <div className="admin-queue-list">{[...adminRecommendedQueue, ...adminPaymentQueue].map((item) => <button key={item.id} className={item.id === selectedReviewId ? "selected" : ""} onClick={() => selectReviewerSubmission(item.id)}><div><b>{item.participant_id}</b><small>Submission {item.id.slice(0, 8)} | {item.expected_recordings} recordings</small></div><span className={`status ${item.status === "payment_eligible" ? "accepted" : "needs-review"}`}>{item.status === "payment_eligible" ? "Payment approval" : `Reviewer recommends ${item.recommendation?.replaceAll("_", " ")}`}</span><strong>Open and watch all</strong></button>)}</div> : <div className="empty admin-queue-empty"><h3>No reviewer submissions need administrator action</h3><p>Completed reviewer recommendations and payment approvals will appear here automatically.</p></div>}</div>{adminCorrectionQueue.length > 0 && <div className="admin-approval-queue"><div className="table-head"><div><h3>Corrections and returned submissions</h3><p>These active submissions are waiting for a participant or reviewer to complete a correction before administrator approval.</p></div></div><div className="admin-queue-list">{adminCorrectionQueue.map((item) => <button key={item.id} className={item.id === selectedReviewId ? "selected" : ""} onClick={() => selectReviewerSubmission(item.id)}><div><b>{item.participant_id}</b><small>Submission {item.id.slice(0, 8)} | {item.expected_recordings} recordings</small></div><span className="status needs-review">{reviewStageLabel(item)}</span><strong>Open status</strong></button>)}</div></div>}<div className="admin-approval-queue"><div className="table-head"><div><h3>Submission tally by language category</h3><p>Each submission is counted once in every regular or NaijaSafeSpeech language category it contains.</p></div></div>{adminLanguageSubmissionCounts.length ? <div className="payment-detail-grid">{adminLanguageSubmissionCounts.map((item) => <div key={JSON.stringify([item.language, item.safeSpeech])}><small>{item.language}{item.safeSpeech ? " · NaijaSafeSpeech" : " · Regular"}</small><b>{item.total} submission{item.total === 1 ? "" : "s"}</b><span>{item.approved} approved · {item.paid} paid</span></div>)}</div> : <p>No submitted language categories yet.</p>}</div><div className="admin-approval-queue"><div className="table-head"><div><h3>Approved and paid submissions</h3><p>Completed submissions remain available for audit and replay instead of disappearing after approval or payment.</p></div></div>{adminCompletedQueue.length ? <div className="admin-queue-list">{adminCompletedQueue.map((item) => <button key={item.id} className={item.id === selectedReviewId ? "selected" : ""} onClick={() => selectReviewerSubmission(item.id)}><div><b>{item.participant_id}</b><small>Submission {item.id.slice(0, 8)} | {item.expected_recordings} recordings</small></div><span className={`status ${item.status === "paid" ? "accepted" : "needs-review"}`}>{item.status.replaceAll("_", " ")}</span><strong>Open record</strong></button>)}</div> : <div className="empty admin-queue-empty"><h3>No completed submissions yet</h3><p>Approved and paid submissions will remain listed here.</p></div>}</div></section>}
+          {currentRole === "admin" && <section className="admin-approval-overview"><div className="metric-grid"><div><span>Awaiting final decision</span><b>{adminRecommendedQueue.length}</b><small>Reviewer recommendations ready</small></div><div><span>Payment approval</span><b>{adminPaymentQueue.length}</b><small>Approved submissions awaiting payment action</small></div><div><span>With reviewers</span><b>{adminReviewerWorkQueue.length}</b><small>Assigned reviews still in progress</small></div><div><span>Corrections / returned</span><b>{adminCorrectionQueue.length}</b><small>Waiting on a reviewer or participant correction</small></div><div><span>Total active</span><b>{adminActiveQueue.length}</b><small>{adminRecommendedQueue.length} + {adminPaymentQueue.length} + {adminReviewerWorkQueue.length} + {adminCorrectionQueue.length}</small></div></div><div className="admin-approval-queue"><div className="table-head"><div><h3>Reviewer submissions for administrator action</h3><p>Open a completed recommendation to replay every recording, inspect clip decisions, approve, deny, return it to the reviewer, or process payment.</p></div></div>{adminRecommendedQueue.length || adminPaymentQueue.length ? <div className="admin-queue-list">{[...adminRecommendedQueue, ...adminPaymentQueue].map((item) => <button key={item.id} className={item.id === selectedReviewId ? "selected" : ""} onClick={() => selectReviewerSubmission(item.id)}><div><b>{item.participant_id}</b><small>Submission {item.id.slice(0, 8)} | {item.expected_recordings} recordings</small></div><span className={`status ${item.status === "payment_eligible" ? "accepted" : "needs-review"}`}>{item.status === "payment_eligible" ? "Payment approval" : `Reviewer recommends ${item.recommendation?.replaceAll("_", " ")}`}</span><strong>Open and watch all</strong></button>)}</div> : <div className="empty admin-queue-empty"><h3>No reviewer submissions need administrator action</h3><p>Completed reviewer recommendations and payment approvals will appear here automatically.</p></div>}</div>{adminCorrectionQueue.length > 0 && <div className="admin-approval-queue"><div className="table-head"><div><h3>Corrections and returned submissions</h3><p>These submissions include actual returns and clips marked for redo that the reviewer has not sent yet. The status identifies who must act next.</p></div></div><div className="admin-queue-list">{adminCorrectionQueue.map((item) => <button key={item.id} className={item.id === selectedReviewId ? "selected" : ""} onClick={() => selectReviewerSubmission(item.id)}><div><b>{item.participant_id}</b><small>Submission {item.id.slice(0, 8)} | {item.expected_recordings} recordings</small></div><span className="status needs-review">{reviewStageLabel(item)}</span><strong>Open status</strong></button>)}</div></div>}<div className="admin-approval-queue"><div className="table-head"><div><h3>Submission tally by language category</h3><p>Each submission is counted once in every regular or NaijaSafeSpeech language category it contains.</p></div></div>{adminLanguageSubmissionCounts.length ? <div className="payment-detail-grid">{adminLanguageSubmissionCounts.map((item) => <div key={JSON.stringify([item.language, item.safeSpeech])}><small>{item.language}{item.safeSpeech ? " · NaijaSafeSpeech" : " · Regular"}</small><b>{item.total} submission{item.total === 1 ? "" : "s"}</b><span>{item.approved} approved · {item.paid} paid</span></div>)}</div> : <p>No submitted language categories yet.</p>}</div><div className="admin-approval-queue"><div className="table-head"><div><h3>Approved and paid submissions</h3><p>Completed submissions remain available for audit and replay instead of disappearing after approval or payment.</p></div></div>{adminCompletedQueue.length ? <div className="admin-queue-list">{adminCompletedQueue.map((item) => <button key={item.id} className={item.id === selectedReviewId ? "selected" : ""} onClick={() => selectReviewerSubmission(item.id)}><div><b>{item.participant_id}</b><small>Submission {item.id.slice(0, 8)} | {item.expected_recordings} recordings</small></div><span className={`status ${item.status === "paid" ? "accepted" : "needs-review"}`}>{item.status.replaceAll("_", " ")}</span><strong>Open record</strong></button>)}</div> : <div className="empty admin-queue-empty"><h3>No completed submissions yet</h3><p>Approved and paid submissions will remain listed here.</p></div>}</div></section>}
           {currentRole === "admin" && <section className="admin-approval-queue"><div className="table-head"><div><h3>Rejected and withdrawn submissions</h3><p>Final decisions remain visible here. Declining a clip does not reject the entire submission.</p></div></div>{adminClosedQueue.length ? <div className="admin-queue-list">{adminClosedQueue.map((item) => <button key={item.id} onClick={() => selectReviewerSubmission(item.id)}><div><b>{item.participant_id}</b><small>Submission {item.id.slice(0, 8)}</small></div><span>{reviewStageLabel(item)}</span><strong>Open record</strong></button>)}</div> : <p>No finally rejected or withdrawn submissions.</p>}</section>}
           {currentRole === "admin" && <AdminOperations key="approval-reviewer-payments" reviewerPaymentsOnly />}
           {backendConfigured && <div className="submission-selector"><label><span>{currentRole === "admin" ? "Select a participant submission" : "Select an assigned submission"}</span><select value={selectedReviewId} onChange={(event) => event.target.value ? selectReviewerSubmission(event.target.value) : setSelectedReviewId("")}><option value="">Choose a submission</option>{reviewQueue.map((item) => <option key={item.id} value={item.id}>{item.participant_id} | {item.status.replaceAll("_", " ")} | {item.expected_recordings} recordings | {new Date(item.created_at).toLocaleDateString()}</option>)}</select></label>{reviewQueue.length === 0 && <p>{currentRole === "admin" ? "No submissions are awaiting action." : "No submissions are assigned to you yet. An administrator must assign one first."}</p>}</div>}
@@ -2425,8 +2423,8 @@ export default function Home() {
           </div>
           </> : <div className="empty-workspace"><h3>Select a submission</h3><p>Choose an item from the queue to inspect its recordings and review history.</p></div>}
           </>}
-          {currentRole === "admin" && adminWorkspaceView === "assignments" && <AdminOperations key="assignments" assignmentsOnly />}
-          {currentRole === "admin" && adminWorkspaceView === "operations" && <AdminOperations key="operations" />}
+          {currentRole === "admin" && adminWorkspaceView === "assignments" && <AdminOperations key="assignments" assignmentsOnly onOpenSubmission={(id) => { setAdminWorkspaceView("reviews"); void selectReviewerSubmission(id); }} />}
+          {currentRole === "admin" && adminWorkspaceView === "operations" && <AdminOperations key="operations" onOpenSubmission={(id) => { setAdminWorkspaceView("reviews"); void selectReviewerSubmission(id); }} />}
         </section>
       )}
 
