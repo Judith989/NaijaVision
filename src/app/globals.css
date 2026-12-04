@@ -152,3 +152,10 @@
 .administrator-workspace .admin-approval-queue .table-head { padding:12px; }
 
 @media(max-width:600px) { .topbar:has(.workspace-nav) { height:auto; min-height:74px; flex-wrap:wrap; padding-top:10px; padding-bottom:8px; gap:6px; } .workspace-nav { width:100%; justify-content:flex-end; border-left:0; padding-left:0; } }
+
+.review-decision .return-participant-action { background:#d9f3e3; color:#155b3b; border:2px solid #288653; font-weight:800; }
+.review-decision .return-participant-action:not(:disabled):hover { background:#bce8cd; }
+.review-decision .return-participant-action:disabled { background:#e5f2e9; color:#526b5c; border-color:#9bb6a5; opacity:1; cursor:not-allowed; }
+.return-comment-field { padding:12px; border:2px solid #81b697; border-radius:8px; background:#f0faf3; }
+.return-comment-field textarea { display:block; min-height:120px; padding:12px; border:2px solid #679d7e; border-radius:6px; background:#fff; color:#173629; resize:vertical; box-sizing:border-box; }
+.return-comment-field textarea:focus { outline:3px solid #a8ddbc; outline-offset:2px; border-color:#176c43; }
