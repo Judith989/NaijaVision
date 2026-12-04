@@ -100,3 +100,47 @@
 .pipeline-submission p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .pipeline-submission details { padding: 12px 0; }
 .pipeline-submission summary { cursor: pointer; font-weight: 600; }
+
+/* Compact admin workspace; scope typography to staff operations only. */
+.administrator-workspace { font-size: clamp(.8125rem, .76rem + .2vw, .9375rem); padding-top: 24px; }
+.administrator-workspace .admin-title h1 { font-size: clamp(1.6rem, 1.1rem + 1.6vw, 2.25rem); margin: 4px 0; }
+.administrator-workspace .admin-title { margin-bottom: 16px; }
+.administrator-workspace h2 { font-size: clamp(1.15rem, 1rem + .4vw, 1.4rem); }
+.administrator-workspace h3 { font-size: 1.05rem; font-weight: 650; }
+.administrator-workspace p, .administrator-workspace select, .administrator-workspace input, .administrator-workspace button { font-size: inherit; }
+.administrator-workspace .workspace-tabs { gap: 4px; margin: 12px 0 18px; flex-wrap: wrap; }
+.administrator-workspace .workspace-tabs button { padding: 10px 14px; }
+.administrator-workspace .ops-card { padding: 16px; }
+.administrator-workspace .section-head { margin-bottom: 12px; gap: 12px; }
+.administrator-workspace .section-head p { margin: 4px 0; }
+.administrator-workspace .metric-grid { gap: 8px; margin: 12px 0; grid-template-columns: repeat(auto-fit,minmax(160px,1fr)); }
+.administrator-workspace .metric-grid > div { padding: 12px; }
+.administrator-workspace .metric-grid b { font-size: 1.5rem; }
+.admin-task-counts { display:flex; flex-wrap:wrap; gap:8px; margin: 10px 0 14px; }
+.admin-task-counts button { border:1px solid #cddbd5; border-radius:6px; padding:8px 10px; background:white; }
+.admin-task-counts button.active { background:#e5f2eb; border-color:#36745b; }
+.admin-task-counts b { margin-left:8px; }
+.pipeline-filters { display:grid; grid-template-columns:minmax(180px,1fr) minmax(180px,1fr); gap:12px; margin:12px 0; }
+.pipeline-filters label > span { display:block; margin-bottom:4px; }
+.administrator-workspace .pipeline-filters input, .administrator-workspace .pipeline-filters select { padding:8px 10px; min-height:38px; }
+.admin-table-scroll { max-width:100%; overflow-x:auto; border:1px solid #dce5df; border-radius:6px; }
+.admin-data-table { width:100%; border-collapse:collapse; font-size:inherit; text-align:left; }
+.admin-data-table th { background:#edf3ef; font-weight:650; padding:10px; white-space:nowrap; }
+.admin-data-table td { padding:10px; border-top:1px solid #e1e8e3; vertical-align:top; }
+.admin-data-table tr:nth-child(even) { background:#fafcfb; }
+.admin-data-table small { display:block; color:#5e6c65; margin-top:3px; }
+.admin-data-table button { padding:6px 9px; border:1px solid #cddbd5; border-radius:5px; background:#fff; white-space:nowrap; }
+.admin-data-table button:disabled { opacity:.45; }
+.admin-data-table .assignment-cell { min-width:200px; max-width:270px; }
+.admin-data-table .assignment-cell select { display:block; width:100%; max-width:250px; padding:6px; margin:5px 0; }
+.table-actions { display:flex; flex-wrap:wrap; gap:5px; max-width:190px; }
+.table-status { display:inline-block; border-radius:4px; background:#edf3ef; padding:4px 6px; max-width:180px; }
+.table-caption { color:#5e6c65; margin:8px 0; }
+.admin-inline-panel { border:1px solid #afcbb9; background:#f5faf7; padding:16px; margin:12px 0; border-radius:6px; scroll-margin-top:90px; }
+.admin-inline-panel textarea { width:100%; min-height:80px; }
+.admin-inline-panel .admin-table-scroll { max-height:360px; }
+.feedback-text { white-space:pre-wrap; min-width:220px; }
+.inline-actions { display:flex; gap:8px; margin-top:10px; }
+.compact-reminders { margin:16px 0; }
+.compact-reminders summary { cursor:pointer; font-weight:650; }
+@media(max-width:640px) { .pipeline-filters { grid-template-columns:1fr; } .administrator-workspace .ops-card { padding:10px; } .administrator-workspace .workspace-tabs button { padding:9px; } .admin-data-table { min-width:780px; } }
