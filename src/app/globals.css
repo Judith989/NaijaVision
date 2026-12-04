@@ -144,3 +144,9 @@
 .compact-reminders { margin:16px 0; }
 .compact-reminders summary { cursor:pointer; font-weight:650; }
 @media(max-width:640px) { .pipeline-filters { grid-template-columns:1fr; } .administrator-workspace .ops-card { padding:10px; } .administrator-workspace .workspace-tabs button { padding:9px; } .admin-data-table { min-width:780px; } }
+
+.pipeline-filters label { min-width:0; }
+.administrator-workspace .pipeline-filters input, .administrator-workspace .pipeline-filters select { width:100%; box-sizing:border-box; border:1px solid #cddbd5; border-radius:5px; background:#fff; }
+.administrator-workspace .admin-operations { padding-top:0; margin-top:0; }
+.administrator-workspace .admin-queue-list button { padding:10px 12px; gap:12px; }
+.administrator-workspace .admin-approval-queue .table-head { padding:12px; }

@@ -35,12 +35,11 @@ export function SubmissionPipeline({ staff, onOpen, initialFilter = "all" }: {st
     const db = getSupabase(); if (!db) return;
     setLoading(true); setError("");
     const result: Submission[] = [];
-    for (let offset = 0; ; offset += 100) {
-      const {data, error} = await db.from("submissions").select("id,participant_id,user_id,status,assigned_reviewer_id,created_at,submitted_at,reviewed_at,updated_at,recordings(id,language,prompt_assignments(prompt_id)),reviews(recording_id,decision,comments,reviewed_at),submission_recommendations(recommendation,admin_review_status,comments,admin_feedback,updated_at)").order("created_at", {ascending: false}).order("id").range(offset, offset + 99);
+    for (let offset = 0; ; offset += 50) {
+      const {data, error} = await db.rpc("list_admin_submission_pipeline", {p_offset: offset, p_limit: 50});
       if (error) {setError(error.message); setLoading(false); return;}
-      // PostgREST represents a unique one-to-one relationship as an object.
-      result.push(...(data || []).map((row) => ({...row, submission_recommendations: Array.isArray(row.submission_recommendations) ? row.submission_recommendations : row.submission_recommendations ? [row.submission_recommendations] : []})) as unknown as Submission[]);
-      if ((data || []).length < 100) break;
+      result.push(...(data || []) as Submission[]);
+      if ((data || []).length < 50) break;
     }
     setRows(result); setLoading(false);
   }
@@ -76,11 +75,11 @@ export function SubmissionPipeline({ staff, onOpen, initialFilter = "all" }: {st
   const shortStage = (row: Submission) => matches(row, "unassigned") ? "Unassigned" : stages[reviewStage(state(row)) as keyof typeof stages] || row.status;
   return <section className="ops-card wide-ops-card compact-pipeline" aria-label="All submissions and review progress">
     <div className="section-head"><div><h3>{initialFilter === "needs_admin" ? "Admin tasks" : "Submissions & reviewer assignment"}</h3><p>Assign work, track handoffs, and open feedback. Closed records and drafts are separate from submitted totals.</p></div><button disabled={loading} onClick={() => void refresh()}>Refresh</button></div>
-    <div className="admin-task-counts">{(["needs_admin","unassigned","admin","payment","handoff_pending"] as const).map((key) => <button className={filter === key ? "active" : ""} key={key} onClick={() => setFilter(key)}>{stages[key]} <b>{loading ? "…" : rows.filter((row) => matches(row,key)).length}</b></button>)}</div>
+    <div className="admin-task-counts">{(["needs_admin","unassigned","admin","payment","handoff_pending"] as const).map((key) => <button className={filter === key ? "active" : ""} key={key} onClick={() => setFilter(key)}>{stages[key]} <b>{loading || error ? "…" : rows.filter((row) => matches(row,key)).length}</b></button>)}</div>
     <div className="pipeline-filters"><label><span>Search ID or reviewer</span><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Participant, submission or reviewer" /></label><label><span>Stage</span><select value={filter} onChange={(e) => setFilter(e.target.value)}>{Object.entries(stages).map(([key,label]) => <option key={key} value={key}>{label} ({rows.filter((row) => matches(row,key)).length})</option>)}</select></label></div>
     {error && <p role="alert">Could not complete the request: {error}</p>}{notice && <p role="status">{notice}</p>}
     {returnRow && <section id="admin-return-panel" className="admin-inline-panel" aria-label="Admin return to participant"><h4>Return marked clips: {returnRow.participant_id}</h4><p>{state(returnRow).marked_clips} clips will be unlocked for correction. The assigned reviewer keeps attribution; this does not pay or approve the submission.</p><label><span>Instructions for the participant</span><textarea value={returnComments} onChange={(e) => setReturnComments(e.target.value)} /></label><div className="inline-actions"><button disabled={Boolean(saving) || returnComments.trim().length < 10} onClick={() => void returnToParticipant()}>Confirm return to participant</button><button disabled={Boolean(saving)} onClick={() => setReturnId("")}>Cancel</button></div></section>}
-    {loading ? <p role="status">Loading submissions...</p> : <p className="table-caption">{visible.length} shown · {submitted.length} submitted contributions</p>}
+    {loading ? <p role="status">Loading submissions...</p> : <p className="table-caption">{error ? "Counts unavailable until the data refresh succeeds." : `${visible.length} shown · ${submitted.length} submitted contributions`}</p>}
     <div className="admin-table-scroll"><table className="admin-data-table"><thead><tr><th>Participant / submission</th><th>Stage</th><th>Recordings / languages</th><th>Reviewer / assignment</th><th>Updated</th><th>Actions</th></tr></thead><tbody>
     {!loading && visible.map((row) => {
       const assigned = staff.find((person) => person.user_id === row.assigned_reviewer_id);
@@ -96,7 +95,7 @@ export function SubmissionPipeline({ staff, onOpen, initialFilter = "all" }: {st
         <td><div className="table-actions"><button onClick={() => setDetailId(detailId === row.id ? "" : row.id)}>Feedback</button>{onOpen && row.submitted_at && <button onClick={() => onOpen(row.id)}>Review</button>}{canAssign && state(row).marked_clips > 0 && row.assigned_reviewer_id && <button onClick={() => {setReturnId(row.id); setReturnComments(row.submission_recommendations[0]?.comments || "");}}>Return to participant</button>}</div></td>
       </tr>;
     })}
-    {!loading && !visible.length && <tr><td colSpan={6}>No submissions match this filter.</td></tr>}
+    {!loading && !visible.length && <tr><td colSpan={6}>{error ? "Could not load this list. Select Refresh to retry." : "No submissions match this filter."}</td></tr>}
     </tbody></table></div>
     {detail && <section id="admin-feedback-panel" className="admin-inline-panel" aria-label="Submission feedback"><div className="section-head"><h4>Feedback: {detail.participant_id} / {detail.id.slice(0,8)}</h4><button onClick={() => setDetailId("")}>Close</button></div><p>{reviewStageLabel(state(detail))}</p><p><b>Reviewer: </b>{detail.submission_recommendations[0]?.comments || "No summary provided."}</p><p><b>Administrator: </b>{detail.submission_recommendations[0]?.admin_feedback || "No admin correction feedback."}</p><div className="admin-table-scroll"><table className="admin-data-table"><thead><tr><th>Clip</th><th>Decision</th><th>Feedback</th><th>Reviewed</th></tr></thead><tbody>{detail.reviews.map((r,i) => {const recording = detail.recordings.find((clip) => clip.id === r.recording_id); const assignment = recording?.prompt_assignments; return <tr key={i}><td>{(Array.isArray(assignment) ? assignment[0]?.prompt_id : assignment?.prompt_id) || r.recording_id.slice(0,8)}</td><td>{r.decision.replaceAll("_"," ")}</td><td className="feedback-text">{r.comments || "No comment"}</td><td>{new Date(r.reviewed_at).toLocaleDateString()}</td></tr>;})}</tbody></table></div></section>}
   </section>;
