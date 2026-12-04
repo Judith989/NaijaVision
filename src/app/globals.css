@@ -135,7 +135,7 @@
 .admin-data-table .assignment-cell select { display:block; width:100%; max-width:250px; padding:6px; margin:5px 0; }
 .table-actions { display:flex; flex-wrap:wrap; gap:5px; max-width:190px; }
 .table-status { display:inline-block; border-radius:4px; background:#edf3ef; padding:4px 6px; max-width:180px; }
-.table-caption { color:#5e6c65; margin:8px 0; }
+.table-caption { display:block; width:auto; color:#5e6c65; margin:8px 0; }
 .admin-inline-panel { border:1px solid #afcbb9; background:#f5faf7; padding:16px; margin:12px 0; border-radius:6px; scroll-margin-top:90px; }
 .admin-inline-panel textarea { width:100%; min-height:80px; }
 .admin-inline-panel .admin-table-scroll { max-height:360px; }
