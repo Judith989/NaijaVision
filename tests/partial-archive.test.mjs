@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {PGlite} from '@electric-sql/pglite';
+test('partial archive requires admin acceptance, excludes redo, locks accepted clips and preserves review counts',async()=>{
+ const db=new PGlite();
+ const admin='00000000-0000-0000-0000-000000000001', reviewer='00000000-0000-0000-0000-000000000002', sid='00000000-0000-0000-0000-000000000003', good='00000000-0000-0000-0000-000000000004', redo='00000000-0000-0000-0000-000000000005';
+ try {
+ await db.exec(`create role anon;create role authenticated;create role service_role;create schema auth;
+ create table auth.users(id uuid primary key);insert into auth.users values('${admin}'),('${reviewer}');
+ create function auth.uid() returns uuid language sql as $$select '${admin}'::uuid$$;
+ create function is_admin() returns boolean language sql as $$select coalesce(current_setting('test.admin',true),'false')='true'$$;
+ create function is_reviewer() returns boolean language sql as $$select true$$;
+ create type review_decision as enum('approved','rejected','changes_requested');
+ create type submission_status as enum('changes_requested','awaiting_review','submitted','resubmitted','automated_qc','payment_eligible','rejected');
+ create table submissions(id uuid primary key,status submission_status,assigned_reviewer_id uuid);
+ create table recordings(id uuid primary key,submission_id uuid references submissions(id),user_id uuid,prompt_assignment_id uuid,checksum_sha256 text,object_path text,file_size bigint,storage_deleted_at timestamptz,archived_at timestamptz,archive_path text);
+ create table reviews(recording_id uuid,submission_id uuid,reviewer_id uuid,decision review_decision);
+ create table submission_recommendations(id uuid,submission_id uuid primary key,reviewer_id uuid,recommendation review_decision,comments text,updated_at timestamptz);
+ create table audit_events(action text,data jsonb);
+ create function write_audit_event(text,text,text,jsonb,jsonb) returns void language sql as $$insert into public.audit_events values($1,$5)$$;
+ insert into submissions values('${sid}','changes_requested','${admin}');
+ insert into recordings(id,submission_id,user_id,checksum_sha256,object_path,file_size) values('${good}','${sid}','${reviewer}','sha-good','good.webm',123),('${redo}','${sid}','${reviewer}','sha-redo','redo.webm',456);
+ insert into reviews values('${good}','${sid}','${reviewer}','approved'),('${redo}','${sid}','${reviewer}','changes_requested');`);
+ const base=await readFile(new URL('../supabase/migrations/202609020003_clip_redo_workflow.sql',import.meta.url),'utf8');
+ await db.exec(base.slice(base.indexOf('create or replace function public.submit_review_recommendation')));
+ await db.exec(await readFile(new URL('../supabase/migrations/202612040001_partial_archiving.sql',import.meta.url),'utf8'));
+ const accept=(id)=>db.query('select admin_accept_clip_for_archive($1)',[id]);
+ await assert.rejects(()=>accept(good),/Administrator/);
+ await db.exec("set test.admin='true'");
+ await assert.rejects(()=>accept(redo),/no redo request/);
+ assert.equal((await db.query('select * from list_partial_archive_candidates()')).rows.length,0);
+ await accept(good);
+ assert.deepEqual((await db.query('select id from list_partial_archive_candidates()')).rows.map(r=>r.id),[good]);
+ await assert.rejects(()=>db.exec(`update reviews set decision='changes_requested' where recording_id='${good}'`),/locked/);
+ await assert.rejects(()=>db.exec(`update recordings set object_path='replacement' where id='${good}'`),/cannot be replaced/);
+ await assert.rejects(()=>db.exec(`delete from recordings where id='${good}'`),/must be retained/);
+ await db.exec(`update recordings set archived_at=now(),archive_path='local/good.webm',storage_deleted_at=now() where id='${good}'`);
+ assert.equal((await db.query('select * from list_partial_archive_candidates()')).rows.length,0);
+ assert.equal((await db.query('select count(*)::int n from recordings')).rows[0].n,2);
+ await db.exec(`update recordings set object_path='redo-replacement' where id='${redo}';update reviews set reviewer_id='${admin}',decision='approved' where recording_id='${redo}'`);
+ await db.query("select submit_review_recommendation($1,'approved','Corrected clip reviewed')",[sid]);
+ assert.equal((await db.query('select recommendation from submission_recommendations')).rows[0].recommendation,'approved');
+ assert.equal((await db.query(`select reviewer_id from reviews where recording_id='${good}'`)).rows[0].reviewer_id,reviewer);
+ } finally {await db.close();}
+});
