@@ -32,6 +32,11 @@ test('admin return preserves reviewer attribution and paid earnings, requires ma
  await db.exec("create function is_reviewer() returns boolean language sql as $$select false$$;");
  await db.exec(await readFile(new URL('../supabase/migrations/202610190001_direct_reviewer_redo.sql',import.meta.url),'utf8'));
  await db.exec(await readFile(new URL('../supabase/migrations/202612050001_admin_return_dispatch.sql',import.meta.url),'utf8'));
+ await db.exec("create type app_role as enum ('admin','reviewer','participant'); create function has_active_account() returns boolean language sql as $$select true$$; create function current_app_role() returns app_role language sql as $$select 'admin'::public.app_role$$;");
+ const approval=await readFile(new URL('../supabase/migrations/202609240001_account_approval.sql',import.meta.url),'utf8');
+ await db.exec(approval.slice(approval.indexOf('create or replace function public.enforce_reviewer_only_recommendation_authorship()'),approval.indexOf('create or replace function public.require_distinct_assigned_reviewer()')));
+ await db.exec('create trigger authorship before insert or update of reviewer_id,recommendation,comments on submission_recommendations for each row execute function enforce_reviewer_only_recommendation_authorship();');
+ await db.exec(await readFile(new URL('../supabase/migrations/202612050002_admin_return_authorship.sql',import.meta.url),'utf8'));
  const legacyCall=()=>db.query('select reviewer_return_clips_to_participant($1,$2)',[sid,'Please redo the marked clips with clear audio.']);
  await assert.rejects(legacyCall,/Reviewer access required/);
  const call=()=>db.query('select admin_return_clips_to_participant($1,$2)',[sid,'Please redo the marked clips with clear audio.']);
@@ -50,5 +55,8 @@ test('admin return preserves reviewer attribution and paid earnings, requires ma
  assert.equal((await db.query('select * from notifications')).rows.length,2);
  const audit=(await db.query('select * from audit_events')).rows[0];assert.equal(audit.after_data.actor_id,admin);assert.equal(audit.after_data.credited_reviewer_id,reviewer);
  await assert.rejects(call,/not awaiting review/);
+ await assert.rejects(()=>db.exec("update submission_recommendations set recommendation='approved'"),/Only an active reviewer/);
+ await assert.rejects(()=>db.exec("update submission_recommendations set reviewer_id='00000000-0000-0000-0000-000000000003'"),/Only an active reviewer/);
  }finally{await db.close();}
 });
+

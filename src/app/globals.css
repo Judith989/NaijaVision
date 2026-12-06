@@ -159,3 +159,11 @@
 .return-comment-field { padding:12px; border:2px solid #81b697; border-radius:8px; background:#f0faf3; }
 .return-comment-field textarea { display:block; min-height:120px; padding:12px; border:2px solid #679d7e; border-radius:6px; background:#fff; color:#173629; resize:vertical; box-sizing:border-box; }
 .return-comment-field textarea:focus { outline:3px solid #a8ddbc; outline-offset:2px; border-color:#176c43; }
+
+/* Keep administrative handoff controls visibly actionable outside the table too. */
+.admin-inline-panel textarea { display:block; margin-top:8px; padding:12px; border:1px solid #789c89; border-radius:6px; background:#fff; color:#172b22; resize:vertical; }
+.admin-inline-panel .inline-actions button { padding:10px 16px; border:1px solid #789c89; border-radius:6px; background:#fff; font-weight:600; cursor:pointer; }
+.admin-data-table button.admin-return-button, .admin-inline-panel button.admin-return-button { background:#d4efdd; color:#134d32; border:1px solid #4d9369; font-weight:700; cursor:pointer; }
+.admin-data-table button.admin-return-button:hover:not(:disabled), .admin-inline-panel button.admin-return-button:hover:not(:disabled) { background:#bce3cb; border-color:#246b43; }
+.admin-inline-panel button:focus-visible, .admin-data-table button:focus-visible, .admin-inline-panel textarea:focus-visible { outline:3px solid #16815b; outline-offset:3px; }
+.admin-inline-panel button:disabled { opacity:.5; cursor:not-allowed; }
