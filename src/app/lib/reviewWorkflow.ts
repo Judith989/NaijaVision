@@ -32,3 +32,13 @@ export function reviewStageLabel(item: SubmissionState) {
 export function isCountedSubmission(item: { status: string }) {
   return [...reviewWorkStatuses, "changes_requested", "approved", "payment_eligible", "payment_processing", "paid"].includes(item.status);
 }
+
+export const reviewerGroups = [
+  {key: "action", label: "Recordings needing review", stages: ["reviewer", "handoff_pending", "reviewer_correction"]},
+  {key: "admin", label: "Awaiting admin approval", stages: ["admin"]},
+  {key: "participant", label: "Returned to participant", stages: ["participant"]},
+  {key: "completed", label: "Approved / completed", stages: ["payment", "completed"]},
+];
+export function reviewerNeedsAction(item: SubmissionState) {
+  return reviewerGroups[0].stages.includes(reviewStage(item));
+}
