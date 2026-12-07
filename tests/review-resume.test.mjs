@@ -8,7 +8,9 @@ test('marked redo requires a handoff and never mislabels a participant return',(
  assert.equal(reviewStage({status:'changes_requested',marked_clips:3}),'participant');
  assert.equal(reviewStage({status:'awaiting_review',marked_clips:3,recommendation_status:'returned'}),'reviewer_correction');
  assert.equal(reviewStage({status:'paid',marked_clips:3}),'completed');
- assert.match(reviewStageLabel({status:'awaiting_review',marked_clips:3}),/reviewer must send/);
+ const label=reviewStageLabel({status:'awaiting_review',marked_clips:3});
+ assert.match(label,/not sent/);
+ assert.match(label,/admin or reviewer/);
 });
 test('redo survives replacement and reload, preserves feedback, blocks premature resubmission and other users',async()=>{
  const db=new PGlite();
