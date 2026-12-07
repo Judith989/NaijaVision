@@ -61,11 +61,11 @@ export function SubmissionPipeline({ staff, onOpen, initialFilter = "all" }: {st
   useEffect(() => { if (returnId) document.getElementById("admin-return-panel")?.scrollIntoView({behavior: "smooth", block: "nearest"}); }, [returnId]);
   async function returnToParticipant() {
     const row = rows.find((item) => item.id === returnId); if (!row) return;
-    if (!window.confirm(`Return ${state(row).marked_clips} marked clips to ${row.participant_id}? Their reviewer stays assigned and keeps payment attribution.`)) return;
+    if (saving || returnComments.trim().length < 10) return;
     setSaving(row.id); setError("");
     const {error} = await getSupabase()!.rpc("admin_return_clips_to_participant", {p_submission_id: row.id, p_comments: returnComments.trim()});
     if (error) setError(error.message);
-    else {setReturnId(""); setReturnComments(""); setNotice("Returned to participant. The reviewer remains assigned; payment follows final approval."); await refresh();}
+    else {setReturnId(""); setReturnComments(""); setNotice(`${row.participant_id}: returned directly to participant. Feedback is available for redo. No reviewer action is needed until the participant resubmits; reviewer attribution is preserved.`); await refresh();}
     setSaving("");
   }
   const submitted = rows.filter(isCountedSubmission);
@@ -88,7 +88,7 @@ export function SubmissionPipeline({ staff, onOpen, initialFilter = "all" }: {st
       const selectedId = selected[row.id] ?? row.assigned_reviewer_id ?? "";
       const categories = recordedCategories(row.recordings).map((c) => c.language + (c.safeSpeech ? " (NaijaSafeSpeech)" : "")).join(", ");
       return <tr key={row.id}><td><b>{row.participant_id}</b><small>{row.id.slice(0,8)}</small></td>
-        <td><span className="table-status" title={reviewStageLabel(state(row))}>{shortStage(row)}</span></td>
+        <td><span className="table-status" title={reviewStageLabel(state(row))}>{shortStage(row)}</span>{reviewStage(state(row)) === "handoff_pending" && <small>Not sent yet. Use Return to participant to send directly; no reviewer confirmation is needed.</small>}{reviewStage(state(row)) === "participant" && <small>With participant. No reviewer action until resubmission.</small>}</td>
         <td><b>{row.recordings.length} clips</b><details><summary>Languages</summary><small>{categories || "None yet"}</small></details></td>
         <td className="assignment-cell"><span>{String(assigned?.display_name || assigned?.participant_id || (row.assigned_reviewer_id ? "Name unavailable" : "Not assigned"))}</span>{canAssign && <><select aria-label={`Reviewer for ${row.participant_id} ${row.id.slice(0,8)}`} value={selectedId} disabled={Boolean(saving)} onChange={(e) => setSelected((old) => ({...old,[row.id]: e.target.value}))}><option value="">Choose reviewer</option>{eligible.map((person) => <option key={String(person.user_id)} value={String(person.user_id)}>{String(person.display_name || person.participant_id)} | {String(person.selectedLanguagesLabel || "Languages unavailable")}</option>)}</select><button disabled={Boolean(saving) || !eligible.some((person) => person.user_id === selectedId) || selectedId === row.assigned_reviewer_id} onClick={() => void assign(row)}>{saving === row.id ? "Saving..." : row.assigned_reviewer_id ? "Reassign" : "Assign"}</button></>}</td>
         <td>{new Date(row.updated_at).toLocaleDateString()}<small>{new Date(row.updated_at).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})}</small></td>

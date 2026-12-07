@@ -20,7 +20,7 @@ export function reviewStageLabel(item: SubmissionState) {
   const stage = reviewStage(item);
   if (stage === "participant") return "Returned to participant: awaiting corrected recordings";
   if (stage === "reviewer_correction") return "Returned to reviewer: awaiting revised review";
-  if (stage === "handoff_pending") return "Clips marked for redo: reviewer must send the return";
+  if (stage === "handoff_pending") return "Redo marked, not sent: admin or reviewer can return to participant";
   if (stage === "draft") return "Participant recording: not submitted";
   if (stage === "admin") return "Reviewer finished: awaiting administrator decision";
   if (stage === "payment") return "Approved: awaiting payment";
