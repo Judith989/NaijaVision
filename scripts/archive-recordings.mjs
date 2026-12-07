@@ -4,6 +4,7 @@ import path from "node:path";
 import process from "node:process";
 import { createClient } from "@supabase/supabase-js";
 import { isFinallyApproved, recordingArchivePath } from "./archive-recordings-lib.mjs";
+import { exportResearchMetadata } from "./archive-research-metadata.mjs";
 
 const args = new Set(process.argv.slice(2));
 const valueAfter = (flag) => { const index = process.argv.indexOf(flag); return index >= 0 ? process.argv[index + 1] : ""; };
@@ -28,7 +29,8 @@ if (submissionError) throw submissionError;
 if (!submissions?.length) throw new Error("No matching submissions were found.");
 
 await mkdir(outputRoot, { recursive: true });
-const manifest = { created_at: new Date().toISOString(), source_project: url, delete_after_verify: deleteAfterVerify, recordings: [] };
+const researchMetadata = await exportResearchMetadata(supabase, outputRoot, submissions.map(s => s.id));
+const manifest = { created_at: new Date().toISOString(), source_project: url, delete_after_verify: deleteAfterVerify, research_metadata: researchMetadata, recordings: [] };
 const manifestPath = path.join(outputRoot, "manifest.json");
 await writeFile(manifestPath, JSON.stringify(manifest, null, 2), { flag: "wx" });
 const persistManifest = () => writeFile(manifestPath, JSON.stringify(manifest, null, 2));

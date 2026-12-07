@@ -1,0 +1,13 @@
+import {readFile} from 'node:fs/promises';
+import path from 'node:path';
+import {createClient} from '@supabase/supabase-js';
+import {exportResearchMetadata} from './archive-research-metadata.mjs';
+const value = flag => {const i = process.argv.indexOf(flag); return i >= 0 ? process.argv[i+1] : null;};
+const root = value('--output');
+if (!root) throw new Error('Use --output <existing archive folder>');
+const manifest = JSON.parse(await readFile(path.join(root, 'manifest.json'), 'utf8'));
+const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+if (!url || !key) throw new Error('Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY');
+const db = createClient(url, key, {auth:{persistSession:false,autoRefreshToken:false}});
+console.log(JSON.stringify(await exportResearchMetadata(db, root, manifest.recordings.map(r => r.submission_id))));

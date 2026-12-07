@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {recordingArchivePath} from './archive-recordings-lib.mjs';
+import {exportResearchMetadata} from './archive-research-metadata.mjs';
 const root=path.resolve(process.env.ARCHIVE_ROOT || 'partial-approved-recordings');
 const remove=process.argv.includes('--delete-after-verify');
 if(!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY required');
@@ -11,9 +12,10 @@ const db=createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE
 const checked=async(q)=>{const {data,error}=await q;if(error)throw error;return data;};
 const hash=(b)=>createHash('sha256').update(b).digest('hex');
 const candidates=await checked(db.rpc('list_partial_archive_candidates'));
+const researchMetadata=await exportResearchMetadata(db,root,candidates.map(r=>r.submission_id));
 const run='partial-archive-'+new Date().toISOString().replaceAll(':','-');
 const logDir=path.join(root,'logs',run);await mkdir(logDir,{recursive:true});
-const log={run,created_at:new Date().toISOString(),recordings:[],cloud_deleted:[],candidate_count:candidates.length};
+const log={run,created_at:new Date().toISOString(),research_metadata:researchMetadata,recordings:[],cloud_deleted:[],candidate_count:candidates.length};
 const save=()=>writeFile(path.join(logDir,'manifest.json'),JSON.stringify(log,null,2));await save();
 const subs=new Map();
 for(const r of candidates){

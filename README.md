@@ -145,6 +145,16 @@ server environments. It must never be placed in a `NEXT_PUBLIC_` variable.
 
 The archive command downloads recordings into participant, submission, and language folders. Each filename begins with the assigned prompt ID. NaijaSafeSpeech recordings are kept in their own folder. A `manifest.json` file records the original object path, checksum, transcript, and verified local path.
 
+Full and partial archive commands also export linked profiles, complete survey responses (including demographics), consent responses, the accepted agreement wording/version, and submission withdrawal requests under `research-metadata/<snapshot>/`. `submission-links.json` and `by-submission/` map these records to the media. Shared survey/consent records are deduplicated in the table exports. Missing records or mismatched participant ownership stop the archive before cloud deletion. These are private research snapshots, not anonymised public-release metadata; source values reflect export time.
+
+To add or refresh metadata for an existing archive, including media already removed from cloud storage, use the same server environment credentials:
+
+```bash
+npm run archive:metadata -- --output "C:\NaijaVision-Archive"
+```
+
+This uses submission IDs in the existing recording manifest and makes a new immutable snapshot. `research-metadata/LATEST.json` points to it. Refresh the combined backup ZIP after a metadata-only export. Recheck live consent/withdrawal status before a dataset release.
+
 Set elevated Supabase credentials only in the current terminal. Never commit the secret key:
 
 ```powershell

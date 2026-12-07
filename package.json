@@ -12,6 +12,7 @@
     "test": "npm run build && node --test tests/*.test.mjs",
     "lint": "eslint",
     "archive:recordings": "node scripts/archive-recordings.mjs",
+    "archive:metadata": "node scripts/export-archive-metadata.mjs",
     "accounts:cleanup": "node scripts/cleanup-accounts.mjs",
     "supabase:seed": "node --experimental-strip-types scripts/seed-supabase.mjs"
   },
