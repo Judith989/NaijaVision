@@ -49,6 +49,14 @@ test('redo survives replacement and reload, preserves feedback, blocks premature
  // A subsequent return must still block until the replacement is saved.
  await db.exec("insert into reviews(recording_id,submission_id,decision,comments,reviewed_at) select recording_id,submission_id,'changes_requested','New correction',now()+interval '2 seconds' from reviews limit 1");
  assert.equal((await db.query(query)).rows[0].comments,'New correction');
+ await db.exec("alter table submission_recommendations add column admin_reviewed_by uuid; create function public.is_admin() returns boolean language sql as $$select coalesce(current_setting('request.admin',true),'false')='true'$$");
+ await db.exec(await readFile(new URL('../supabase/migrations/202612100002_admin_recall_corrections.sql',import.meta.url),'utf8'));
+ await db.exec("update submission_recommendations set admin_review_status='returned',admin_reviewed_by='00000000-0000-0000-0000-000000000002'");
+ await assert.rejects(()=>db.exec("update submissions set status='awaiting_review'"),/Replace every/);
+ await db.exec("set request.admin='true'; update submissions set status='awaiting_review'");
+ assert.equal((await db.query('select count(*)::int n from reviews')).rows[0].n,3);
+ await db.exec("set request.admin='false'; update submissions set status='changes_requested'; update submission_recommendations set admin_review_status='participant_returned'");
+
 
  await assert.rejects(()=>db.exec("update submissions set status='automated_qc'"),/Replace every/);
  await db.exec("update recordings set object_path='replacement.webm'");
