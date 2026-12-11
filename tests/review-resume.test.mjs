@@ -33,12 +33,23 @@ test('redo survives replacement and reload, preserves feedback, blocks premature
  insert into reviews values('00000000-0000-0000-0000-000000000004','00000000-0000-0000-0000-000000000001','changes_requested','Please speak clearly');
  insert into submission_recommendations values('00000000-0000-0000-0000-000000000001','participant_returned');`);
  await db.exec(await readFile(new URL('../supabase/migrations/202612030001_review_pipeline_resume.sql',import.meta.url),'utf8'));
+ await db.exec("alter table reviews add column id uuid default gen_random_uuid(); alter table reviews add column reviewed_at timestamptz default now();");
+ await db.exec(await readFile(new URL('../supabase/migrations/202612100001_current_correction_decisions.sql',import.meta.url),'utf8'));
  await db.exec('create trigger reset_review before update on recordings for each row execute function reset_replaced_recording_review();');
  const query="select * from get_my_correction_recordings('00000000-0000-0000-0000-000000000001')";
  await assert.rejects(()=>db.query(query),/owner required/);
  await db.exec("set request.uid='00000000-0000-0000-0000-000000000002'");
  assert.equal((await db.query(query)).rows[0].needs_redo,true);
  assert.equal((await db.query(query)).rows[0].original_text,'original assigned text');
+ // A later approval supersedes the previous reviewer's redo without deleting history.
+ await db.exec("insert into reviews(recording_id,submission_id,decision,comments,reviewed_at) select recording_id,submission_id,'approved',null,now()+interval '1 second' from reviews limit 1");
+ assert.equal((await db.query(query)).rows.length,0);
+ await db.exec("update submissions set status='automated_qc'; update submissions set status='changes_requested'");
+ assert.equal((await db.query('select * from reviews')).rows.length,2);
+ // A subsequent return must still block until the replacement is saved.
+ await db.exec("insert into reviews(recording_id,submission_id,decision,comments,reviewed_at) select recording_id,submission_id,'changes_requested','New correction',now()+interval '2 seconds' from reviews limit 1");
+ assert.equal((await db.query(query)).rows[0].comments,'New correction');
+
  await assert.rejects(()=>db.exec("update submissions set status='automated_qc'"),/Replace every/);
  await db.exec("update recordings set object_path='replacement.webm'");
  assert.equal((await db.query(query)).rows[0].needs_redo,false);

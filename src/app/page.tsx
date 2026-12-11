@@ -1135,6 +1135,7 @@ export default function Home() {
     }
     const { error } = await supabase.rpc("finalize_submission", { p_submission_id: submissionId });
     if (error) {
+      setUploadProgress(0);
       setToast(error.message);
       return;
     }
