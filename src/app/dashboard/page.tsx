@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { DeadlineNotice } from "../DeadlineNotice";
 import { ReviewerTasks } from "../ReviewerTasks";
 import { getCurrentRole, getSupabase } from "../lib/supabase";
 import { removeLocalRecordingCopies } from "../lib/localRecordingCleanup";
@@ -181,7 +182,7 @@ export default function DashboardPage() {
 
   if (loading) return <main><section className="shell narrow"><p>Loading your private contribution dashboard...</p></section></main>;
 
-  return <main><header className="topbar"><Link href="/" className="brand"><span className="brand-icon"><i /><i /><i /></span><span>Naija<span>Vision</span></span></Link><div className="top-context"><span className="privacy-dot" /> Participant dashboard</div><nav className="workspace-nav" aria-label="Account workspaces">{role === "reviewer" && <Link className="admin-link" href="/?reviewer=1">Reviewer workspace</Link>}{role === "admin" && <Link className="admin-link" href="/?admin=1">Administrator workspace</Link>}<button className="admin-link" onClick={signOut}>Sign out</button></nav></header>
+  return <main>{participantId && role !== "admin" && <DeadlineNotice />}<header className="topbar"><Link href="/" className="brand"><span className="brand-icon"><i /><i /><i /></span><span>Naija<span>Vision</span></span></Link><div className="top-context"><span className="privacy-dot" /> Participant dashboard</div><nav className="workspace-nav" aria-label="Account workspaces">{role === "reviewer" && <Link className="admin-link" href="/?reviewer=1">Reviewer workspace</Link>}{role === "admin" && <Link className="admin-link" href="/?admin=1">Administrator workspace</Link>}<button className="admin-link" onClick={signOut}>Sign out</button></nav></header>
     <section className="dashboard-shell enhanced-dashboard">
       <div className="dashboard-hero-panel"><div><div className="eyebrow light">Private participant workspace</div><h1>Welcome back.</h1><p>Signed in as <b>{participantId}</b>. Your name and email are intentionally not displayed here.</p></div><div className="hero-next-action"><small>Recommended next step</small><Link className="dashboard-cta" href={contributionLimitReached && !canContinueExisting ? "/dashboard#review-status" : needsLanguageSelection ? "/?contribute=1&survey=edit" : nextLabel === "View review status" ? "/dashboard#review-status" : "/?contribute=1"}>{contributionLimitReached && !canContinueExisting ? "View existing contributions" : nextLabel} <span>→</span></Link></div></div>
       {(needsLanguageSelection || requiresRedo || notices.some((item) => !item.read_at)) && <div className="action-banner"><b>Action required</b><span>{needsLanguageSelection ? "No languages are selected. Select the languages you can speak so the system can assign the correct recording exercises." : requiresRedo ? "A reviewer returned recordings for correction. Open your contribution to see what must be redone." : "You have an unread contribution update."}</span><Link href={needsLanguageSelection ? "/?contribute=1&survey=edit" : requiresRedo ? "/?contribute=1" : "#notifications"}>{needsLanguageSelection ? "Select languages" : "Review now"}</Link></div>}
