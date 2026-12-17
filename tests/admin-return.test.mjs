@@ -37,6 +37,8 @@ test('admin return preserves reviewer attribution and paid earnings, requires ma
  await db.exec(approval.slice(approval.indexOf('create or replace function public.enforce_reviewer_only_recommendation_authorship()'),approval.indexOf('create or replace function public.require_distinct_assigned_reviewer()')));
  await db.exec('create trigger authorship before insert or update of reviewer_id,recommendation,comments on submission_recommendations for each row execute function enforce_reviewer_only_recommendation_authorship();');
  await db.exec(await readFile(new URL('../supabase/migrations/202612050002_admin_return_authorship.sql',import.meta.url),'utf8'));
+ await db.exec('alter table reviews add column id uuid default gen_random_uuid(), add column reviewed_at timestamptz default now()');
+ await db.exec(await readFile(new URL('../supabase/migrations/202612170001_latest_clip_returns.sql',import.meta.url),'utf8'));
  const legacyCall=()=>db.query('select reviewer_return_clips_to_participant($1,$2)',[sid,'Please redo the marked clips with clear audio.']);
  await assert.rejects(legacyCall,/Reviewer access required/);
  const call=()=>db.query('select admin_return_clips_to_participant($1,$2)',[sid,'Please redo the marked clips with clear audio.']);
@@ -45,6 +47,9 @@ test('admin return preserves reviewer attribution and paid earnings, requires ma
  await assert.rejects(call,/Mark at least one/);
  await db.exec(`insert into reviews values('00000000-0000-0000-0000-000000000005','${sid}','${reviewer}','changes_requested')`);
  await assert.rejects(()=>db.query('select admin_return_clips_to_participant($1,$2)',[sid,'short']),/10 characters/);
+ await db.exec(`insert into reviews select recording_id,submission_id,'${admin}','approved',gen_random_uuid(),now()+interval '1 second' from reviews`);
+ await assert.rejects(legacyCall,/Mark at least one/);
+ await db.exec("update reviews set reviewed_at=now()+interval '2 seconds' where decision='changes_requested'");
  await legacyCall();
  const s=(await db.query('select * from submissions')).rows[0];
  assert.equal(s.status,'changes_requested');assert.equal(s.assigned_reviewer_id,reviewer);

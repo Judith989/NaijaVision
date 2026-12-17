@@ -42,3 +42,16 @@ export const reviewerGroups = [
 export function reviewerNeedsAction(item: SubmissionState) {
   return reviewerGroups[0].stages.includes(reviewStage(item));
 }
+
+type ClipReview = { id: string; recording_id: string; reviewed_at: string; decision: string };
+
+export function markedClipCount(reviews: ClipReview[]) {
+  const latest = new Map<string, ClipReview>();
+  for (const review of reviews) {
+    const old = latest.get(review.recording_id);
+    // Supabase returns UTC timestamps. Preserve microseconds and break ties like PostgreSQL.
+    const key = (r: ClipReview) => r.reviewed_at.replace(/(Z|[+]00:00)$/, "").padEnd(26, " ") + r.id;
+    if (!old || key(review) > key(old)) latest.set(review.recording_id, review);
+  }
+  return [...latest.values()].filter(r => ["changes_requested", "rejected"].includes(r.decision)).length;
+}

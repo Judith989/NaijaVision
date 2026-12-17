@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { getSupabase } from "./lib/supabase";
-import { reviewStage, reviewWorkStatuses, reviewerGroups } from "./lib/reviewWorkflow";
+import { markedClipCount, reviewStage, reviewWorkStatuses, reviewerGroups } from "./lib/reviewWorkflow";
 
 type Task = { id: string; participant_id: string; stage: string; marked: number; feedback: string | null };
 
@@ -23,13 +23,13 @@ export function ReviewerTasks({ onOpen }: { onOpen?: (id: string) => void }) {
         if (authError) throw authError;
         if (!auth.user) return;
         const {data, error} = await db.from("submissions")
-          .select("id,participant_id,status,reviews(recording_id,decision),submission_recommendations(recommendation,admin_review_status,admin_feedback)")
+          .select("id,participant_id,status,reviews(id,recording_id,decision,reviewed_at),submission_recommendations(recommendation,admin_review_status,admin_feedback)")
           .eq("assigned_reviewer_id", auth.user.id).neq("user_id", auth.user.id)
           .in("status", [...reviewWorkStatuses, "changes_requested", "approved", "payment_eligible", "payment_processing", "paid"]).order("created_at");
         if (error) throw error;
         const next = (data || []).map((row): Task => {
           const rec = Array.isArray(row.submission_recommendations) ? row.submission_recommendations[0] : row.submission_recommendations;
-          const marked = new Set(row.reviews.filter((review) => ["rejected", "changes_requested"].includes(review.decision)).map((review) => review.recording_id)).size;
+          const marked = markedClipCount(row.reviews);
           return {id: row.id, participant_id: row.participant_id, marked, feedback: rec?.admin_feedback || null,
             stage: reviewStage({status: row.status, recommendation: rec?.recommendation, recommendation_status: rec?.admin_review_status, marked_clips: marked})};
         })

@@ -12,7 +12,7 @@ import { ReviewerTasks } from "./ReviewerTasks";
 import { AdminOperations } from "./AdminOperations";
 import { recordedCategories, type CategoryRecording } from "./lib/recordedCategories";
 import { BASE_PATH } from "./lib/basePath";
-import { adminReviewStatuses, reviewWorkStatuses, reviewStage, reviewStageLabel, isCountedSubmission } from "./lib/reviewWorkflow";
+import { adminReviewStatuses, reviewWorkStatuses, markedClipCount, reviewStage, reviewStageLabel, isCountedSubmission } from "./lib/reviewWorkflow";
 import { reviewerGroups, reviewerNeedsAction } from "./lib/reviewWorkflow";
 
 type Step = "welcome" | "account" | "study" | "consent" | "profile" | "calibrate" | "record" | "review" | "complete" | "reviewer";
@@ -57,7 +57,7 @@ type AdminPaymentDetail = {
   provider: string;
   verifiedAt: string;
 };
-type ReviewQueueItem = { reviewer_name?: string; marked_clips?: number; reviews?: {recording_id: string; decision: string}[]; recordings: CategoryRecording[]; id: string; user_id: string; participant_id: string; status: string; expected_recordings: number; created_at: string; assigned_reviewer_id: string | null; recommendation?: "approved" | "rejected" | "changes_requested"; recommendation_status?: "pending" | "returned" | "accepted" | "participant_returned"; recommendation_updated_at?: string };
+type ReviewQueueItem = { reviewer_name?: string; marked_clips?: number; reviews?: {id: string; reviewed_at: string; recording_id: string; decision: string}[]; recordings: CategoryRecording[]; id: string; user_id: string; participant_id: string; status: string; expected_recordings: number; created_at: string; assigned_reviewer_id: string | null; recommendation?: "approved" | "rejected" | "changes_requested"; recommendation_status?: "pending" | "returned" | "accepted" | "participant_returned"; recommendation_updated_at?: string };
 
 function joinedPromptId(row: RecordingJoinRow) {
   return Array.isArray(row.prompt_assignments) ? row.prompt_assignments[0]?.prompt_id || "" : row.prompt_assignments?.prompt_id || "";
@@ -469,7 +469,7 @@ export default function Home() {
     const refreshQueue = async () => {
       const visibleStatuses = currentRole === "admin" ? adminReviewStatuses : [...reviewWorkStatuses, "changes_requested", "approved", "payment_eligible", "payment_processing", "paid"];
       let query = supabase.from("submissions")
-        .select("id,user_id,participant_id,status,expected_recordings,created_at,assigned_reviewer_id,reviews(recording_id,decision),recordings(language,prompt_assignments(prompt_id))")
+        .select("id,user_id,participant_id,status,expected_recordings,created_at,assigned_reviewer_id,reviews(id,recording_id,decision,reviewed_at),recordings(language,prompt_assignments(prompt_id))")
         .in("status", visibleStatuses)
         .order("created_at", { ascending: true });
       if (currentRole === "reviewer" && authenticatedUserId) query = query.eq("assigned_reviewer_id", authenticatedUserId);
@@ -477,7 +477,7 @@ export default function Home() {
       let queue: ReviewQueueItem[] = currentRole === "reviewer"
         ? ((data || []).filter((submission) => submission.user_id !== authenticatedUserId) as ReviewQueueItem[])
         : ((data || []) as ReviewQueueItem[]);
-      queue = queue.map((item) => ({ ...item, marked_clips: new Set((item.reviews || []).filter((r) => ["rejected", "changes_requested"].includes(r.decision)).map((r) => r.recording_id)).size }));
+      queue = queue.map((item) => ({ ...item, marked_clips: markedClipCount(item.reviews || []) }));
       if (["admin", "reviewer"].includes(currentRole) && queue.length) {
         const { data: recommendations } = await supabase.from("submission_recommendations")
           .select("submission_id,recommendation,admin_review_status,updated_at")
@@ -529,7 +529,7 @@ export default function Home() {
         const { data: savedReviews } = await supabase.from("reviews")
           .select("recording_id,reviewer_id,decision,comments,reviewed_at")
           .eq("submission_id", selectedReviewId)
-          .order("reviewed_at", { ascending: false });
+          .order("reviewed_at", { ascending: false }).order("id", { ascending: false });
         const decisionByRecording = new Map<string, "approved" | "rejected" | "changes_requested">();
         const commentByRecording = new Map<string, string>();
         for (const review of savedReviews || []) {

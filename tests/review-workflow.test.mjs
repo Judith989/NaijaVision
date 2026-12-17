@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { adminReviewStatuses, reviewStage, isCountedSubmission, reviewerNeedsAction, reviewerGroups } from '../src/app/lib/reviewWorkflow.ts';
+import { markedClipCount, adminReviewStatuses, reviewStage, isCountedSubmission, reviewerNeedsAction, reviewerGroups } from '../src/app/lib/reviewWorkflow.ts';
 
 test('returned and rejected submissions remain visible to administrators', () => {
   for (const status of ['changes_requested', 'rejected', 'withdrawn']) assert.ok(adminReviewStatuses.includes(status));
@@ -36,4 +36,13 @@ test('reviewer groups separate handoffs from actionable work', () => {
   assert.deepEqual(reviewerGroups.filter(g=>g.stages.includes(reviewStage(item))).map(g=>g.key),[key]);
   assert.equal(reviewerNeedsAction(item),action);
  }
+});
+
+test('superseded redo never hides final approval, even with unordered reviews', () => {
+  const old = {recording_id:'clip', id:'1', reviewed_at:'2026-12-11T04:08:02.000001Z', decision:'changes_requested'};
+  const latest = {...old, id:'2', decision:'approved'};
+  const marked_clips = markedClipCount([latest,old]);
+  assert.equal(marked_clips,0);
+  assert.equal(reviewStage({status:'awaiting_review',recommendation:'approved',recommendation_status:'pending',marked_clips}), 'admin');
+  assert.equal(markedClipCount([latest,{...old,reviewed_at:'2026-12-11T04:08:02.000002Z'}]),1);
 });
