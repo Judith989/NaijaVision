@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { getSupabase } from "./lib/supabase";
 import styles from "./DeadlineNotice.module.css";
 
@@ -39,4 +39,26 @@ export function DeadlineNotice() {
     <p>If you have no pending tasks, you’re all set. Thank you for contributing to NaijaVision.</p>
     <form method="dialog"><button className="primary">Got it</button></form>
   </dialog>;
+}
+
+function watchCutoff(refresh: () => void) {
+  const remaining = cutoff - Date.now();
+  if (remaining <= 0) return () => {};
+  const timer = window.setTimeout(refresh, Math.min(remaining + 10, 2147483647));
+  window.addEventListener("focus", refresh);
+  return () => {
+    window.clearTimeout(timer);
+    window.removeEventListener("focus", refresh);
+  };
+}
+
+export function usePhaseClosed() {
+  return useSyncExternalStore(watchCutoff, () => Date.now() >= cutoff, () => false);
+}
+
+export function ClosureNotice() {
+  return <section className="dashboard-card" role="status">
+    <h2>Recordings and reviews are temporarily closed</h2>
+    <p>Submissions closed on January 5, 2027, Nigerian time. We are processing payments and preparing for the next phase. You can still check payment updates on your dashboard.</p>
+  </section>;
 }

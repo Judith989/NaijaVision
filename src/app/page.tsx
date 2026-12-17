@@ -7,7 +7,7 @@ import { FaceLandmarker, FilesetResolver, type FaceLandmarkerResult } from "@med
 import { corePrompts, safeSpeechPrompts } from "./prompts";
 import { backendConfigured, getCurrentRole, getSupabase } from "./lib/supabase";
 import { sha256, uploadRecording } from "./lib/uploads";
-import { DeadlineNotice } from "./DeadlineNotice";
+import { DeadlineNotice, ClosureNotice, usePhaseClosed } from "./DeadlineNotice";
 import { ReviewerTasks } from "./ReviewerTasks";
 import { AdminOperations } from "./AdminOperations";
 import { recordedCategories, type CategoryRecording } from "./lib/recordedCategories";
@@ -2036,6 +2036,18 @@ export default function Home() {
   const reviewerPaid = reviewerPayments.filter((payment) => payment.status === "paid").reduce((total, payment) => total + payment.amount, 0);
   const reviewerPending = reviewerPayments.filter((payment) => payment.status !== "paid" && payment.status !== "cancelled").reduce((total, payment) => total + payment.amount, 0);
 
+  const closed = usePhaseClosed() && currentRole !== "admin";
+  useEffect(() => {
+    if (closed) {
+      stream?.getTracks().forEach(track => track.stop());
+      processedStreamRef.current?.getTracks().forEach(track => track.stop());
+    }
+  }, [closed, stream]);
+  if (closed && !paymentEditMode && step !== "complete") {
+    return <main><section className="shell narrow"><ClosureNotice />
+      <Link className="primary" href={authenticatedUserId ? "/dashboard" : "/signin"}>{authenticatedUserId ? "Open dashboard" : "Sign in"}</Link>
+    </section></main>;
+  }
   return (
     <main>
       <div className="processing-sources" aria-hidden="true">
